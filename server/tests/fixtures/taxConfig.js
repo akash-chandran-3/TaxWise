@@ -13,6 +13,9 @@ module.exports = {
       hraMetroPct: 50,
       hraNonMetroPct: 40,
       hraRentOffsetPct: 10,
+      capHomeLoan: 200000,
+      employerNpsPct: 10,
+      employerNpsGovPct: 14,
     },
     slabs: [
       { lowerLimit: 0, upperLimit: 250000, rate: 0 },
@@ -33,6 +36,9 @@ module.exports = {
       hraMetroPct: null,
       hraNonMetroPct: null,
       hraRentOffsetPct: null,
+      capHomeLoan: null,
+      employerNpsPct: 14,
+      employerNpsGovPct: 14,
     },
     slabs: [
       { lowerLimit: 0, upperLimit: 400000, rate: 0 },

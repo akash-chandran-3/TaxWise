@@ -28,6 +28,9 @@ async function loadTaxConfig(fy) {
         hraMetroPct: r.hra_metro_pct,
         hraNonMetroPct: r.hra_non_metro_pct,
         hraRentOffsetPct: r.hra_rent_offset_pct,
+        capHomeLoan: r.cap_home_loan,
+        employerNpsPct: r.employer_nps_pct,
+        employerNpsGovPct: r.employer_nps_gov_pct,
       },
       slabs: slabRows
         .filter((s) => s.regime === r.regime)

@@ -1,6 +1,6 @@
 // Unit tests for the pure tax function. Expected numbers are worked out by hand
 // in the comments so each one can be checked with a calculator.
-const { calculateRegimeTax, compareRegimes, hraExemption } = require('../src/tax/calculateTax');
+const { calculateRegimeTax, compareRegimes, hraExemption, employerNpsDeduction } = require('../src/tax/calculateTax');
 const config = require('./fixtures/taxConfig');
 
 function makeProfile(overrides = {}) {
@@ -11,7 +11,8 @@ function makeProfile(overrides = {}) {
     hraReceived: 0,
     rentPaid: 0,
     isMetro: false,
-    deductions: { '80C': 0, '80D': 0 },
+    isGovernmentEmployer: false,
+    deductions: { '80C': 0, '80D': 0, '24B': 0, '80CCD2': 0 },
     ...overrides,
   };
 }
@@ -134,7 +135,9 @@ describe('old regime', () => {
 
   test('80C and 80D are capped; standard deduction is 50,000', () => {
     const result = oldTax(makeProfile({ grossSalary: 1200000, deductions: { '80C': 200000, '80D': 30000 } }));
-    expect(result.deductions).toEqual({ standardDeduction: 50000, hra: 0, section80C: 150000, section80D: 25000 });
+    expect(result.deductions).toEqual({
+      standardDeduction: 50000, hra: 0, section80C: 150000, section80D: 25000, homeLoanInterest: 0, employerNps: 0,
+    });
     // taxable 9,75,000 -> 12,500 + 4,75,000 x 20% = 107,500; x 1.04 = 111,800
     expect(result.taxableIncome).toBe(975000);
     expect(result.totalTax).toBe(111800);
@@ -147,7 +150,9 @@ describe('deductions by regime', () => {
       grossSalary: 1500000, basicSalary: 600000, hraReceived: 300000, rentPaid: 360000,
       deductions: { '80C': 150000, '80D': 25000 },
     }));
-    expect(result.deductions).toEqual({ standardDeduction: 75000, hra: 0, section80C: 0, section80D: 0 });
+    expect(result.deductions).toEqual({
+      standardDeduction: 75000, hra: 0, section80C: 0, section80D: 0, homeLoanInterest: 0, employerNps: 0,
+    });
   });
 
   test('standard deduction never exceeds salary', () => {
@@ -170,6 +175,87 @@ describe('HRA exemption (least of three)', () => {
 
   test('rent below 10% of basic gives no exemption', () => {
     expect(hraExemption({ ...base, rentPaid: 50000, isMetro: true }, rules)).toBe(0);
+  });
+});
+
+describe('home loan interest (self-occupied)', () => {
+  test('old regime allows it up to the 2 lakh cap', () => {
+    const claim = (amount) => oldTax(makeProfile({
+      grossSalary: 1500000, deductions: { '24B': amount },
+    })).deductions.homeLoanInterest;
+    expect(claim(150000)).toBe(150000);
+    expect(claim(200000)).toBe(200000);
+    expect(claim(350000)).toBe(200000);
+  });
+
+  test('new regime does not allow it', () => {
+    const result = newTax(makeProfile({ grossSalary: 1500000, deductions: { '24B': 200000 } }));
+    expect(result.deductions.homeLoanInterest).toBe(0);
+  });
+});
+
+describe('employer NPS (limit is a % of basic salary)', () => {
+  const profile = (overrides) => makeProfile({
+    grossSalary: 2000000, basicSalary: 1000000, deductions: { '80CCD2': 200000 }, ...overrides,
+  });
+
+  test('old regime, non-government employer: 10% of basic', () => {
+    expect(employerNpsDeduction(profile(), config.old.rules)).toBe(100000);
+  });
+
+  test('old regime, government employer: 14% of basic', () => {
+    expect(employerNpsDeduction(profile({ isGovernmentEmployer: true }), config.old.rules)).toBe(140000);
+  });
+
+  test('new regime: 14% of basic for every employer', () => {
+    expect(employerNpsDeduction(profile(), config.new.rules)).toBe(140000);
+    expect(employerNpsDeduction(profile({ isGovernmentEmployer: true }), config.new.rules)).toBe(140000);
+  });
+
+  test('a claim below the limit is allowed in full', () => {
+    const small = profile({ deductions: { '80CCD2': 50000 } });
+    expect(employerNpsDeduction(small, config.old.rules)).toBe(50000);
+  });
+
+  test('nothing claimed means no deduction', () => {
+    expect(employerNpsDeduction(makeProfile({ basicSalary: 1000000 }), config.new.rules)).toBe(0);
+  });
+
+  test('full calculation with 1.4 lakh employer NPS on 20 lakh salary', () => {
+    const result = compareRegimes(profile({ deductions: { '80CCD2': 140000 } }), config);
+    // Old: 50k + 1L (10% limit) -> taxable 18.5L -> (112,500 + 8.5L x 30%) x 1.04 = 382,200
+    expect(result.old.taxableIncome).toBe(1850000);
+    expect(result.old.totalTax).toBe(382200);
+    // New: 75k + 1.4L -> taxable 17.85L -> (120,000 + 1.85L x 20%) x 1.04 = 163,280
+    expect(result.new.taxableIncome).toBe(1785000);
+    expect(result.new.totalTax).toBe(163280);
+  });
+
+  test('government employer gets the higher limit in the old regime', () => {
+    const result = oldTax(profile({ isGovernmentEmployer: true, deductions: { '80CCD2': 140000 } }));
+    // 50k + 1.4L -> taxable 18.1L -> (112,500 + 8.1L x 30%) x 1.04 = 369,720
+    expect(result.totalTax).toBe(369720);
+  });
+});
+
+describe('home loan interest and the recommendation', () => {
+  test('it can flip the recommendation to the old regime', () => {
+    const base = {
+      grossSalary: 2000000, basicSalary: 1000000, hraReceived: 500000, rentPaid: 600000, isMetro: true,
+    };
+    // Without it -> Old: taxable 12.75L = 202,800; New: taxable 19.25L = 192,400 -> New by 10,400
+    const without = compareRegimes(makeProfile({ ...base, deductions: { '80C': 150000, '80D': 25000 } }), config);
+    expect(without.recommended).toBe('new');
+    expect(without.savings).toBe(10400);
+
+    // With it -> Old: taxable 10.75L = (112,500 + 22,500) x 1.04 = 140,400; New unchanged
+    const withLoan = compareRegimes(makeProfile({
+      ...base, deductions: { '80C': 150000, '80D': 25000, '24B': 200000 },
+    }), config);
+    expect(withLoan.old.totalTax).toBe(140400);
+    expect(withLoan.new.totalTax).toBe(192400);
+    expect(withLoan.recommended).toBe('old');
+    expect(withLoan.savings).toBe(52000);
   });
 });
 

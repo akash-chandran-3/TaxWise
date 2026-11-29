@@ -21,9 +21,11 @@ function parseProfile(body) {
     profile[field] = value;
   }
 
-  const isMetro = body.isMetro ?? false;
-  if (typeof isMetro !== 'boolean') return { error: 'isMetro must be true or false' };
-  profile.isMetro = isMetro;
+  for (const field of ['isMetro', 'isGovernmentEmployer']) {
+    const value = body[field] ?? false;
+    if (typeof value !== 'boolean') return { error: `${field} must be true or false` };
+    profile[field] = value;
+  }
 
   const deductions = body.deductions ?? {};
   if (typeof deductions !== 'object' || Array.isArray(deductions)) {
@@ -37,6 +39,15 @@ function parseProfile(body) {
 
   if (profile.basicSalary > profile.grossSalary || profile.hraReceived > profile.grossSalary) {
     return { error: 'Basic salary and HRA are part of gross salary, so neither can exceed it' };
+  }
+
+  const employerNps = profile.deductions['80CCD2'];
+  if (employerNps > profile.grossSalary) {
+    return { error: 'Employer NPS is part of gross salary, so it cannot exceed it' };
+  }
+  // The limit is a percentage of basic salary, so without basic it can't be worked out.
+  if (employerNps > 0 && profile.basicSalary === 0) {
+    return { error: 'Enter your basic salary so the employer NPS limit can be worked out' };
   }
 
   return { profile };

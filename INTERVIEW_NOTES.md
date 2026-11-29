@@ -9,7 +9,7 @@
 > bcrypt-hashed passwords. The tax rules live in the database, not the code, and the
 > calculation is a pure function with unit tests on every slab edge and rebate threshold.
 
-Numbers worth remembering: 82 server tests · 6 tables · 2 financial years seeded ·
+Numbers worth remembering: 97 server tests · 6 tables · 2 financial years seeded ·
 4 steps in the tax calculation (deductions → slabs → rebate → cess).
 
 ---
@@ -67,7 +67,7 @@ SELECT p.fy, p.gross_salary, ..., d.section, d.amount
  WHERE p.user_id = ? AND p.fy = ?
 ```
 
-- It returns **one row per deduction** (80C, 80D), each repeating the profile columns. The
+- It returns **one row per deduction** (80C, 80D, 24B, 80CCD2), each repeating the profile columns. The
   JS then folds those rows into one object.
 - It's a **LEFT** JOIN, so a profile with **no** deductions still comes back, with `NULL` in
   `section` and `amount`. An INNER JOIN would drop that profile entirely.
@@ -103,7 +103,9 @@ SELECT category, SUM(amount) AS total, COUNT(*) AS count
 - The calculation is a pure function that takes `rules` and `slabs` as parameters, so the
   tests use their own fixture. No database is needed to test the maths.
 - A `NULL` cap means "not allowed in this regime". That's why the **new** regime ignores
-  80C, 80D and HRA without a single `if (regime === 'new')` in the code.
+  80C, 80D, home loan interest and HRA without a single `if (regime === 'new')` in the code.
+  Employer NPS has a limit in both regimes (10% or 14% of basic in old, 14% in new), so the
+  same data-driven approach handles it too.
 
 ## 7. How would you add next year's rules?
 
@@ -117,14 +119,17 @@ SELECT category, SUM(amount) AS total, COUNT(*) AS count
 The year dropdown fills itself from `GET /api/tax/years`, so the frontend needs no changes.
 **Code changes are only needed when the rule's shape changes**, for example a new kind of
 deduction. That means a new column in `tax_rules`, one more line in `calculateRegimeTax`,
-and a form field.
+and a form field. A database that already exists also needs the column added:
+`CREATE TABLE IF NOT EXISTS` won't change it, so `db/init.js` checks `information_schema`
+and runs `ALTER TABLE` only for columns that are missing. Running it twice is safe.
 
 ## 8. Explain the tax calculation. How did you test it?
 
 `calculateRegimeTax(profile, rules, slabs)` works in four steps:
 
 1. **Deductions:** standard deduction (only up to the salary), HRA exemption (the smallest
-   of: HRA received, rent − 10% of basic, 50% or 40% of basic), and 80C/80D, each capped.
+   of: HRA received, rent − 10% of basic, 50% or 40% of basic), 80C/80D and home loan
+   interest, each capped, and employer NPS, limited to a percentage of basic salary.
    Taxable income = max(0, gross − deductions).
 2. **Slabs:** for each band, tax the part of income inside it:
    `max(0, min(income, upper) − lower) × rate`.
@@ -135,10 +140,10 @@ and a form field.
 4. **Cess:** 4% on what's left. The total is rounded to the nearest rupee.
 
 It's a **pure function**: no database, no HTTP, same input always gives the same output.
-That makes it easy to unit-test. There are 29 Jest tests: every slab edge (₹4L, ₹8L, ₹12L,
+That makes it easy to unit-test. There are 39 Jest tests: every slab edge (₹4L, ₹8L, ₹12L,
 ₹24L, and one rupee into a slab), exactly at the rebate limit and just over it, the
-marginal relief at three points, zero income, the caps, the three HRA cases, and both
-recommendation outcomes. Every expected number is worked out by hand in a comment.
+marginal relief at three points, zero income, the caps, the three HRA cases, home loan
+interest, the employer NPS limits, and the recommendation outcomes. Every expected number is worked out by hand in a comment.
 
 ## 9. What security measures did you take?
 
@@ -181,7 +186,7 @@ duplicates, and the route turns MySQL's `ER_DUP_ENTRY` into a **409 Conflict**.
   SQL layer, and the SQL was checked by hand against MySQL.
 - **Database changes:** a migration tool such as Knex migrations or Flyway instead of
   re-running `schema.sql`.
-- **Tax coverage:** surcharge above ₹50L, senior-citizen slabs, employer NPS, 80D for parents.
+- **Tax coverage:** surcharge above ₹50L, senior-citizen slabs, 80D for parents, let-out property.
 - **Larger datasets:** pagination for the expense list. TypeScript, or shared validation
   between client and server.
 

@@ -13,7 +13,7 @@ A personal income tax calculator (Old vs New Regime, India) and expense tracker.
 ## Features
 
 - **Accounts:** register and log in. Passwords are hashed with bcrypt, and sessions use JWT.
-- **Tax comparison:** enter income, HRA details and 80C/80D for a financial year, and see
+- **Tax comparison:** enter income, HRA details and deductions (80C, 80D, home loan interest, employer NPS) for a financial year, and see
   both regimes side by side. Each shows the slab-by-slab breakdown, the 87A rebate,
   marginal relief, cess and total tax, followed by "You save ₹X with the … Regime".
 - **Data-driven tax rules:** slabs, rates, standard deduction, rebate, cess, caps and HRA
@@ -88,7 +88,7 @@ Open http://localhost:5173 and create an account.
 
 ```bash
 cd server
-npm test                  # 82 tests; MySQL not needed (the DB layer is mocked)
+npm test                  # 97 tests; MySQL not needed (the DB layer is mocked)
 ```
 
 | File | Tests |
@@ -130,7 +130,8 @@ All routes except register, login and health need `Authorization: Bearer <token>
 {
   "grossSalary": 1300000, "otherIncome": 0,
   "basicSalary": 500000, "hraReceived": 200000, "rentPaid": 240000, "isMetro": true,
-  "deductions": { "80C": 150000, "80D": 25000 }
+  "isGovernmentEmployer": false,
+  "deductions": { "80C": 150000, "80D": 25000, "24B": 200000, "80CCD2": 50000 }
 }
 ```
 
@@ -141,7 +142,8 @@ All routes except register, login and health need `Authorization: Bearer <token>
 ## Tax rules
 
 Slabs and rules live in the `tax_rules` and `tax_slabs` tables, seeded from
-`server/db/seed_tax_rules.sql`. **Verify every number against incometax.gov.in.**
+`server/db/seed_tax_rules.sql`. **Verify every number against incometax.gov.in.** The file's header lists what the official
+page confirms and what still comes from secondary sources.
 
 To add a new year, copy a block in that file, change the year and numbers, and run
 `npm run db:init`. No code changes are needed.
@@ -151,7 +153,8 @@ To add a new year, copy a block in that file, change the year and numbers, and r
 - senior-citizen slabs
 - special-rate income such as capital gains
 - 80D for parents or senior citizens
-- employer NPS
+- home loan interest on a let-out house, and the ₹30,000 limit for repairs or pre-1999 loans
+- the combined yearly limit on employer retirement contributions
 - other Chapter VI-A deductions
 
 From FY 2026-27 the Income-tax Act 2025 renumbers sections (80C → 123, 80D → 126, 87A → 156).

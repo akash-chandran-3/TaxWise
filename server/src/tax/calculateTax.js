@@ -22,12 +22,21 @@ function capped(claimed, cap) {
   return cap == null ? 0 : Math.min(claimed || 0, cap);
 }
 
+// Employer NPS is limited to a percentage of basic salary. The percentage can
+// differ for Central/State government employers.
+function employerNpsDeduction(profile, rules) {
+  const pct = profile.isGovernmentEmployer ? rules.employerNpsGovPct : rules.employerNpsPct;
+  return capped(profile.deductions['80CCD2'], pct == null ? null : (pct / 100) * profile.basicSalary);
+}
+
 /**
  * Tax for ONE regime.
  * profile: { grossSalary, otherIncome, basicSalary, hraReceived, rentPaid, isMetro,
- *            deductions: { '80C': number, '80D': number } }
+ *            isGovernmentEmployer,
+ *            deductions: { '80C': number, '80D': number, '24B': number, '80CCD2': number } }
  * rules:   { standardDeduction, rebateIncomeLimit, rebateMax, rebateMarginalRelief, cessPct,
- *            cap80C, cap80D, hraMetroPct, hraNonMetroPct, hraRentOffsetPct }
+ *            cap80C, cap80D, hraMetroPct, hraNonMetroPct, hraRentOffsetPct,
+ *            capHomeLoan, employerNpsPct, employerNpsGovPct }
  * slabs:   [{ lowerLimit, upperLimit (null = no limit), rate (percent) }]
  */
 function calculateRegimeTax(profile, rules, slabs) {
@@ -39,6 +48,8 @@ function calculateRegimeTax(profile, rules, slabs) {
     hra: rules.hraMetroPct == null ? 0 : hraExemption(profile, rules),
     section80C: capped(profile.deductions['80C'], rules.cap80C),
     section80D: capped(profile.deductions['80D'], rules.cap80D),
+    homeLoanInterest: capped(profile.deductions['24B'], rules.capHomeLoan),
+    employerNps: employerNpsDeduction(profile, rules),
   };
   const totalDeductions = Object.values(deductions).reduce((sum, d) => sum + d, 0);
   const taxableIncome = Math.max(0, grossIncome - totalDeductions);
@@ -100,4 +111,4 @@ function compareRegimes(profile, config) {
   return { old: oldRegime, new: newRegime, recommended, savings: Math.abs(difference) };
 }
 
-module.exports = { calculateRegimeTax, compareRegimes, hraExemption };
+module.exports = { calculateRegimeTax, compareRegimes, hraExemption, employerNpsDeduction };

@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS users (
 -- ---------------------------------------------------------------
 -- income_profiles: a user's income for ONE financial year (e.g. '2025-26').
 -- HRA inputs live here because the HRA exemption is calculated from them.
+-- is_government_employer decides the employer NPS limit in the old regime.
 -- ---------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS income_profiles (
   id           INT UNSIGNED  NOT NULL AUTO_INCREMENT,
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS income_profiles (
   hra_received DECIMAL(14,2) NOT NULL DEFAULT 0,
   rent_paid    DECIMAL(14,2) NOT NULL DEFAULT 0,
   is_metro     BOOLEAN       NOT NULL DEFAULT FALSE,
+  is_government_employer BOOLEAN NOT NULL DEFAULT FALSE,
   updated_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   -- One profile per user per year. Because user_id is the leftmost column,
@@ -44,7 +46,8 @@ CREATE TABLE IF NOT EXISTS income_profiles (
 );
 
 -- ---------------------------------------------------------------
--- deductions: one row per section claimed in a profile ('80C', '80D').
+-- deductions: one row per section claimed in a profile
+-- ('80C', '80D', '24B' = home loan interest, '80CCD2' = employer NPS).
 -- ---------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS deductions (
   id         INT UNSIGNED  NOT NULL AUTO_INCREMENT,
@@ -76,6 +79,9 @@ CREATE TABLE IF NOT EXISTS tax_rules (
   hra_metro_pct          DECIMAL(5,2)      NULL,      -- % of basic (metro city); NULL = no HRA exemption
   hra_non_metro_pct      DECIMAL(5,2)      NULL,      -- % of basic (other cities)
   hra_rent_offset_pct    DECIMAL(5,2)      NULL,      -- rent paid minus this % of basic
+  cap_home_loan          DECIMAL(14,2)     NULL,      -- self-occupied house; NULL = not allowed
+  employer_nps_pct       DECIMAL(5,2)      NULL,      -- % of basic salary, non-government employers
+  employer_nps_gov_pct   DECIMAL(5,2)      NULL,      -- % of basic salary, Central/State government
   PRIMARY KEY (fy, regime)
 );
 

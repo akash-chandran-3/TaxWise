@@ -13,8 +13,11 @@ const EMPTY_FORM = {
   hraReceived: '',
   rentPaid: '',
   isMetro: false,
+  isGovernmentEmployer: false,
   deduction80C: '',
   deduction80D: '',
+  homeLoanInterest: '',
+  employerNps: '',
 };
 
 function profileToForm(p) {
@@ -26,8 +29,11 @@ function profileToForm(p) {
     hraReceived: text(p.hraReceived),
     rentPaid: text(p.rentPaid),
     isMetro: p.isMetro,
+    isGovernmentEmployer: p.isGovernmentEmployer,
     deduction80C: text(p.deductions['80C']),
     deduction80D: text(p.deductions['80D']),
+    homeLoanInterest: text(p.deductions['24B']),
+    employerNps: text(p.deductions['80CCD2']),
   };
 }
 
@@ -40,7 +46,13 @@ function formToProfile(f) {
     hraReceived: num(f.hraReceived),
     rentPaid: num(f.rentPaid),
     isMetro: f.isMetro,
-    deductions: { '80C': num(f.deduction80C), '80D': num(f.deduction80D) },
+    isGovernmentEmployer: f.isGovernmentEmployer,
+    deductions: {
+      '80C': num(f.deduction80C),
+      '80D': num(f.deduction80D),
+      '24B': num(f.homeLoanInterest),
+      '80CCD2': num(f.employerNps),
+    },
   };
 }
 
@@ -154,7 +166,8 @@ export default function TaxPage() {
 
         <fieldset>
           <legend>HRA <span className="muted">(Old Regime only)</span></legend>
-          <AmountInput label="Basic salary" name="basicSalary" value={form.basicSalary} onChange={handleChange} />
+          <AmountInput label="Basic salary" name="basicSalary" value={form.basicSalary} onChange={handleChange}
+            hint="Also sets the employer NPS limit, which applies in both regimes" />
           <AmountInput label="HRA received" name="hraReceived" value={form.hraReceived} onChange={handleChange} />
           <AmountInput label="Rent paid" name="rentPaid" value={form.rentPaid} onChange={handleChange} />
           <label className="checkbox">
@@ -169,6 +182,18 @@ export default function TaxPage() {
             hint="PPF, ELSS, EPF, life insurance… (capped)" />
           <AmountInput label="Section 80D" name="deduction80D" value={form.deduction80D} onChange={handleChange}
             hint="Health insurance premium (capped)" />
+          <AmountInput label="Home loan interest" name="homeLoanInterest" value={form.homeLoanInterest} onChange={handleChange}
+            hint="Self-occupied house only (capped)" />
+        </fieldset>
+
+        <fieldset>
+          <legend>Employer NPS <span className="muted">(both regimes)</span></legend>
+          <AmountInput label="Employer's NPS contribution" name="employerNps" value={form.employerNps} onChange={handleChange}
+            hint="Must also be included in Gross salary. Needs Basic salary filled in." />
+          <label className="checkbox">
+            <input type="checkbox" name="isGovernmentEmployer" checked={form.isGovernmentEmployer} onChange={handleChange} />
+            My employer is the Central or State Government
+          </label>
         </fieldset>
 
         {error && <p className="error">{error}</p>}

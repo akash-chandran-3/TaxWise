@@ -6,6 +6,8 @@ const DEDUCTION_LABELS = {
   hra: 'HRA exemption',
   section80C: 'Section 80C',
   section80D: 'Section 80D',
+  homeLoanInterest: 'Home loan interest',
+  employerNps: 'Employer NPS',
 };
 
 function slabLabel(slab) {

@@ -1,7 +1,7 @@
 // Route tests for /api/profile and /api/tax. The model modules (which hold the SQL)
 // are mocked, so these tests focus on validation, status codes and response shape.
 jest.mock('../src/models/profiles', () => ({
-  DEDUCTION_SECTIONS: ['80C', '80D'],
+  DEDUCTION_SECTIONS: ['80C', '80D', '24B', '80CCD2'],
   findProfile: jest.fn(),
   saveProfile: jest.fn(),
 }));
@@ -27,7 +27,8 @@ const savedProfile = {
   hraReceived: 0,
   rentPaid: 0,
   isMetro: false,
-  deductions: { '80C': 200000, '80D': 30000 },
+  isGovernmentEmployer: false,
+  deductions: { '80C': 200000, '80D': 30000, '24B': 0, '80CCD2': 0 },
 };
 
 beforeEach(() => {
@@ -76,7 +77,8 @@ describe('PUT /api/profile/:fy', () => {
       hraReceived: 0,
       rentPaid: 0,
       isMetro: false,
-      deductions: { '80C': 50000, '80D': 0 },
+      isGovernmentEmployer: false,
+      deductions: { '80C': 50000, '80D': 0, '24B': 0, '80CCD2': 0 },
     });
   });
 
@@ -86,10 +88,32 @@ describe('PUT /api/profile/:fy', () => {
     ['a non-boolean isMetro', { grossSalary: 100, isMetro: 'yes' }],
     ['a negative deduction', { grossSalary: 100, deductions: { '80C': -5 } }],
     ['basic salary above gross salary', { grossSalary: 100, basicSalary: 200 }],
+    ['a non-boolean isGovernmentEmployer', { grossSalary: 100, isGovernmentEmployer: 'yes' }],
+    ['a negative home loan amount', { grossSalary: 100, deductions: { '24B': -1 } }],
+    ['employer NPS above gross salary', { grossSalary: 100, basicSalary: 50, deductions: { '80CCD2': 200 } }],
+    ['employer NPS without a basic salary', { grossSalary: 100, deductions: { '80CCD2': 50 } }],
   ])('rejects %s (400)', async (_label, body) => {
     const res = await request(app).put('/api/profile/2026-27').set('Authorization', auth).send(body);
     expect(res.status).toBe(400);
     expect(saveProfile).not.toHaveBeenCalled();
+  });
+
+  test('saves home loan interest, employer NPS and employer type', async () => {
+    const res = await request(app)
+      .put('/api/profile/2026-27')
+      .set('Authorization', auth)
+      .send({
+        grossSalary: 2000000,
+        basicSalary: 1000000,
+        isGovernmentEmployer: true,
+        deductions: { '24B': 200000, '80CCD2': 140000 },
+      });
+
+    expect(res.status).toBe(200);
+    expect(saveProfile.mock.calls[0][2]).toMatchObject({
+      isGovernmentEmployer: true,
+      deductions: { '80C': 0, '80D': 0, '24B': 200000, '80CCD2': 140000 },
+    });
   });
 
   test('rejects a year with no tax rules (400)', async () => {
