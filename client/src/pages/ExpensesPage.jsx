@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { currentMonth, formatDate, formatINR, formatMonth, todayISO } from '../format.js';
 import CategoryChart from '../components/CategoryChart.jsx';
+import { photoToDataUrl } from '../billPhoto.js';
 
 // New expenses default to today if you're looking at this month,
 // otherwise to the 1st of the month you're looking at.
@@ -32,6 +33,8 @@ export default function ExpensesPage() {
   const [editingId, setEditingId] = useState(null); // null = adding a new expense
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanNotice, setScanNotice] = useState(null); // { date, warnings } after a bill scan
 
   useEffect(() => {
     api('/expenses/categories')
@@ -45,6 +48,7 @@ export default function ExpensesPage() {
     setError('');
     setEditingId(null);
     setForm(emptyForm(month));
+    setScanNotice(null);
     fetchMonth(month)
       .then((data) => {
         if (cancelled) return;
@@ -68,6 +72,7 @@ export default function ExpensesPage() {
   }
 
   function startEdit(expense) {
+    setScanNotice(null);
     setEditingId(expense.id);
     setForm({
       amount: String(expense.amount),
@@ -80,6 +85,33 @@ export default function ExpensesPage() {
   function cancelEdit() {
     setEditingId(null);
     setForm(emptyForm(month));
+    setScanNotice(null);
+  }
+
+  // Photo -> server -> Groq -> draft expense in the form. Nothing is saved until
+  // the user checks the form and clicks "Add expense".
+  async function handleScan(e) {
+    const file = e.target.files[0];
+    e.target.value = ''; // so picking the same photo again still triggers a scan
+    if (!file) return;
+    setError('');
+    setScanNotice(null);
+    setScanning(true);
+    try {
+      const image = await photoToDataUrl(file);
+      const { draft, warnings } = await api('/expenses/scan-bill', { method: 'POST', body: { image } });
+      setForm({
+        amount: draft.amount == null ? '' : String(draft.amount),
+        category: draft.category,
+        date: draft.date,
+        note: draft.note,
+      });
+      setScanNotice({ date: draft.date, warnings });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setScanning(false);
+    }
   }
 
   async function handleSubmit(e) {
@@ -129,6 +161,30 @@ export default function ExpensesPage() {
       <div className="expense-grid">
         <form className="card" onSubmit={handleSubmit}>
           <h2>{editingId ? 'Edit expense' : 'Add expense'}</h2>
+          {!editingId && (
+            <div className="scan">
+              <label className={`scan-button${scanning ? ' busy' : ''}`}>
+                {scanning ? 'Reading your bill…' : 'Scan a bill photo'}
+                <input type="file" accept="image/*" onChange={handleScan} disabled={scanning} className="visually-hidden" />
+              </label>
+              <small className="muted">The photo is sent to Groq&apos;s AI to read it. TaxWise doesn&apos;t keep it.</small>
+            </div>
+          )}
+          {scanNotice && (
+            <div className="scan-notice" role="status">
+              <strong>Filled in from your bill.</strong> Check every field, then click Add expense.
+              {scanNotice.date.slice(0, 7) !== month && (
+                <> It&apos;s dated {formatDate(scanNotice.date)}, so it will be listed under {formatMonth(scanNotice.date.slice(0, 7))}.</>
+              )}
+              {scanNotice.warnings.length > 0 && (
+                <ul>
+                  {scanNotice.warnings.map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <label>
             Amount (₹)
             <input type="number" name="amount" min="0.01" step="0.01" value={form.amount} onChange={handleChange} required />

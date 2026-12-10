@@ -97,4 +97,26 @@ button.secondary { font: inherit; padding: 0.6rem 1.2rem; border: 1px solid var(
 .expense-table .actions { white-space: nowrap; }
 .expense-table .actions button + button { margin-left: 0.75rem; }
 tr.editing td { background: var(--warning-bg); }
+/* Bill scanning (Expenses page) */
+.scan { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 1rem; }
+form label.scan-button {
+  flex-direction: row; justify-content: center; margin: 0; padding: 0.6rem 1rem;
+  border: 1px dashed var(--primary); border-radius: 6px; color: var(--primary); font-weight: 600; cursor: pointer;
+}
+.scan-button:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; } /* keyboard users */
+.scan-button.busy { opacity: 0.6; cursor: progress; }
+.scan-notice { background: var(--success-bg); border-radius: 8px; padding: 0.6rem 0.8rem; font-size: 0.85rem; margin-bottom: 1rem; }
+.scan-notice ul { margin: 0.4rem 0 0; padding-left: 1.1rem; }
+
+/* Dashboard */
+.filters { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.stat { display: flex; flex-direction: column; gap: 0.25rem; }
+.stat strong { font-size: 1.4rem; }
+.trend-box { position: relative; height: 320px; }
+.report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 1rem; margin-top: 1rem; }
+.report-list { margin: 0 0 1rem; padding-left: 1.2rem; line-height: 1.6; }
+td.up { color: var(--error); }      /* spending went up */
+td.down { color: var(--success); }  /* spending went down */
+
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

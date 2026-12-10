@@ -18,7 +18,10 @@ const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
   .split(',')
   .map((origin) => origin.trim());
 app.use(cors({ origin: allowedOrigins }));
-app.use(express.json());
+// Bill photos arrive as base64 inside JSON, so that one route accepts bigger bodies.
+// It must come before the general parser, which then sees the body is already read.
+app.use('/api/expenses/scan-bill', express.json({ limit: '6mb' }));
+app.use(express.json()); // 100 KB limit everywhere else
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 app.use('/api/auth', authRoutes);
@@ -49,6 +52,9 @@ app.use((req, res) => {
 app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') {
     return res.status(400).json({ error: 'Request body must be valid JSON' });
+  }
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request body is too large' });
   }
   console.error(err);
   res.status(500).json({ error: 'Something went wrong' });

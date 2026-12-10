@@ -35,3 +35,5 @@ services:
         sync: false
       - key: DB_SSL_CA
         sync: false
+      - key: GROQ_API_KEY # optional: bill scanning; without it the scan button says it's not set up
+        sync: false

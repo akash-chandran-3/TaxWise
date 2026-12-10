@@ -3,22 +3,10 @@
 import { ArcElement, Chart as ChartJS, Legend, Tooltip } from 'chart.js';
 import { Doughnut } from 'react-chartjs-2';
 import { formatINR } from '../format.js';
+import { CATEGORY_COLORS } from '../categoryColors.js';
 
 // Chart.js is modular: register only the pieces this chart uses.
 ChartJS.register(ArcElement, Tooltip, Legend);
-
-// Each category always gets the same colour, whatever its rank this month.
-// (8 hues checked for colour-blind separation.)
-const CATEGORY_COLORS = {
-  Food: '#2a78d6',
-  Rent: '#eb6834',
-  Transport: '#1baf7a',
-  Utilities: '#eda100',
-  Shopping: '#e87ba4',
-  Health: '#008300',
-  Entertainment: '#6250d6',
-  Other: '#e34948',
-};
 
 export default function CategoryChart({ summary }) {
   if (summary.byCategory.length === 0) {

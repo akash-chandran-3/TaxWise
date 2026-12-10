@@ -7,6 +7,7 @@ jest.mock('../src/models/expenses', () => ({
   updateExpense: jest.fn(),
   deleteExpense: jest.fn(),
   monthlySummary: jest.fn(),
+  monthlyTotals: jest.fn(),
 }));
 
 const request = require('supertest');
@@ -171,6 +172,42 @@ describe('GET /api/expenses/summary', () => {
     expenses.monthlySummary.mockResolvedValue([]);
     const res = await request(app).get('/api/expenses/summary?month=2026-01').set('Authorization', auth);
     expect(res.body).toEqual({ month: '2026-01', total: 0, byCategory: [] });
+  });
+});
+
+describe('GET /api/expenses/dashboard', () => {
+  test('returns the months, oldest first, and a report on the chosen month', async () => {
+    expenses.monthlyTotals.mockResolvedValue([
+      { month: '2026-09', category: 'Food', total: 3000, count: 5 },
+      { month: '2026-10', category: 'Food', total: 4500, count: 6 },
+    ]);
+
+    const res = await request(app).get('/api/expenses/dashboard?month=2026-10&months=3').set('Authorization', auth);
+
+    expect(res.status).toBe(200);
+    expect(res.body.months.map((m) => m.month)).toEqual(['2026-08', '2026-09', '2026-10']);
+    expect(res.body.report).toMatchObject({ month: '2026-10', total: 4500, previousTotal: 3000, changePct: 50 });
+    // One query covering the whole range, scoped to the token's user (end is exclusive).
+    expect(expenses.monthlyTotals).toHaveBeenCalledWith(USER_ID, '2026-08-01', '2026-11-01');
+  });
+
+  test('defaults to 6 months, crossing a year boundary', async () => {
+    expenses.monthlyTotals.mockResolvedValue([]);
+    const res = await request(app).get('/api/expenses/dashboard?month=2026-02').set('Authorization', auth);
+    expect(res.body.months).toHaveLength(6);
+    expect(expenses.monthlyTotals).toHaveBeenCalledWith(USER_ID, '2025-09-01', '2026-03-01');
+  });
+
+  test.each([
+    ['no month', ''],
+    ['a bad month', '?month=2026-13'],
+    ['too few months', '?month=2026-10&months=1'],
+    ['too many months', '?month=2026-10&months=25'],
+    ['a fractional month count', '?month=2026-10&months=2.5'],
+  ])('rejects %s (400)', async (_label, query) => {
+    const res = await request(app).get(`/api/expenses/dashboard${query}`).set('Authorization', auth);
+    expect(res.status).toBe(400);
+    expect(expenses.monthlyTotals).not.toHaveBeenCalled();
   });
 });
 

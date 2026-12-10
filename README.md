@@ -5,9 +5,8 @@ A personal income tax calculator (Old vs New Regime, India) and expense tracker.
 > **Disclaimer:** TaxWise gives an *estimate* for learning purposes. It is not tax advice.
 > Always verify against [incometax.gov.in](https://www.incometax.gov.in) or a qualified professional.
 
-**Stack:** React + Vite · Node.js + Express 5 · MySQL 8 (mysql2, plain SQL) · JWT + bcrypt · Chart.js · Jest + Supertest
+**Stack:** React + Vite · Node.js + Express 5 · MySQL 8 (mysql2, plain SQL) · JWT + bcrypt · Chart.js · Groq vision API (bill scanning) · Jest + Supertest
 
-📝 Preparing for an interview? See **[INTERVIEW_NOTES.md](INTERVIEW_NOTES.md)**.
 🚀 Deploying? See **[DEPLOY.md](DEPLOY.md)** (one Render web service + Aiven MySQL).
 
 ## Features
@@ -20,6 +19,17 @@ A personal income tax calculator (Old vs New Regime, India) and expense tracker.
   percentages are rows in MySQL, not code. FY 2025-26 and FY 2026-27 are included.
 - **Expenses:** add, edit and delete expenses by month, with a doughnut chart and table by
   category, built with SQL `GROUP BY`.
+- **Dashboard and monthly report:** pick a month and a range (3, 6 or 12 months) to see a
+  stacked bar chart of spending per month by category, summary cards, a category-by-category
+  comparison with the previous month, and a written report ("₹4,400 (25.7%) less than
+  November…"). Every number is calculated in code and the sentences are plain templates,
+  so there is no AI involved and nothing is guessed.
+- **Scan a bill photo:** on the Expenses page, pick a photo of a bill. The browser shrinks
+  it, the server sends it to a Groq vision model, and the form is filled with the total,
+  date, shop name and a category. **Nothing is saved until you check it and click Add
+  expense.** Every field the model returns is checked; anything unreadable is left blank or
+  set to a safe default with a warning. Optional: without `GROQ_API_KEY` the rest of the
+  app works as before.
 
 ## Project layout
 
@@ -37,14 +47,18 @@ server/
   src/models/              all SQL: profiles, taxConfig, expenses
   src/routes/              auth, profile, tax, expenses
   src/tax/calculateTax.js  the pure tax function
+  src/reports/monthlyReport.js  pure dashboard / monthly report maths
+  src/ai/billReader.js     bill photo -> Groq -> checked draft expense
+  src/rateLimit.js         small per-user limit (10 bill scans per 10 minutes)
   tests/                   Jest unit tests + Supertest route tests
 client/
   src/api.js               fetch wrapper (adds the JWT, throws on errors)
   src/AuthContext.jsx      logged-in user + token, shared app-wide
   src/format.js            ₹ and date formatting
-  src/pages/               AuthPage (login/register), TaxPage, ExpensesPage
-  src/components/          RegimeCard, CategoryChart, Disclaimer
-INTERVIEW_NOTES.md         likely questions with short answers
+  src/pages/               AuthPage (login/register), TaxPage, ExpensesPage, DashboardPage
+  src/components/          RegimeCard, CategoryChart, MonthlyTrendChart, Disclaimer
+  src/categoryColors.js    one fixed colour per expense category, shared by both charts
+  src/billPhoto.js         shrinks a bill photo to a 1600px JPEG before upload
 ```
 
 ## Setup
@@ -88,7 +102,7 @@ Open http://localhost:5173 and create an account.
 
 ```bash
 cd server
-npm test                  # 97 tests; MySQL not needed (the DB layer is mocked)
+npm test                  # 146 tests; MySQL and Groq not needed (both are mocked)
 ```
 
 | File | Tests |
@@ -96,7 +110,10 @@ npm test                  # 97 tests; MySQL not needed (the DB layer is mocked)
 | `tests/calculateTax.test.js` | slab edges, rebate thresholds, marginal relief, zero income, caps, HRA, recommendation |
 | `tests/auth.test.js` | register/login validation, 409 duplicate, 401s, bcrypt hash stored, JWT check |
 | `tests/profileTax.test.js` | profile validation, unsupported year, compare endpoint |
-| `tests/expenses.test.js` | expense CRUD, validation, 404s, user scoping, monthly summary |
+| `tests/expenses.test.js` | expense CRUD, validation, 404s, user scoping, monthly summary, dashboard route |
+| `tests/monthlyReport.test.js` | month arithmetic across years, zero-filled months, % change, monthly report |
+| `tests/billReader.test.js` | image checks, cleaning up the model's reply (amount, date, category), rate limiter |
+| `tests/scanBill.test.js` | scan route: 200 draft (nothing saved), 400, 413, 422, 429, 502, 503 |
 
 > **Why the scripts call `node node_modules/...`:** the folder name `H&R BLOCK` contains `&`,
 > which breaks npm's Windows command shims. So the npm scripts run
@@ -122,6 +139,8 @@ All routes except register, login and health need `Authorization: Bearer <token>
 | PUT    | /api/expenses/:id | Replace an expense |
 | DELETE | /api/expenses/:id | Delete → `204` |
 | GET    | /api/expenses/summary?month=YYYY-MM | Total and count per category |
+| GET    | /api/expenses/dashboard?month=YYYY-MM&months=6 | Per-month totals by category (2–24 months ending at `month`) + report |
+| POST   | /api/expenses/scan-bill | `{image: "data:image/jpeg;base64,..."}` → `{draft, warnings}` (not saved) |
 | GET    | /api/expenses/categories | Allowed categories |
 
 `:fy` looks like `2026-27`. Example profile `PUT` body:

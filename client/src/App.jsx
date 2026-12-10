@@ -3,6 +3,7 @@ import { useAuth } from './AuthContext.jsx';
 import AuthPage from './pages/AuthPage.jsx';
 import TaxPage from './pages/TaxPage.jsx';
 import ExpensesPage from './pages/ExpensesPage.jsx';
+import DashboardPage from './pages/DashboardPage.jsx';
 
 // Sends logged-out visitors to the login page.
 function RequireAuth({ children }) {
@@ -19,6 +20,7 @@ function NavBar() {
         <nav>
           <NavLink to="/tax">Tax</NavLink>
           <NavLink to="/expenses">Expenses</NavLink>
+          <NavLink to="/dashboard">Dashboard</NavLink>
           <span className="muted">{user?.name}</span>
           <button className="link-button" onClick={logout}>Log out</button>
         </nav>
@@ -37,6 +39,7 @@ export default function App() {
           <Route path="/register" element={<AuthPage mode="register" />} />
           <Route path="/tax" element={<RequireAuth><TaxPage /></RequireAuth>} />
           <Route path="/expenses" element={<RequireAuth><ExpensesPage /></RequireAuth>} />
+          <Route path="/dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
           <Route path="*" element={<Navigate to="/tax" replace />} />
         </Routes>
       </main>

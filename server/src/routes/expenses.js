@@ -1,11 +1,17 @@
-// CRUD for /api/expenses, plus /categories and /summary?month=YYYY-MM
+// CRUD for /api/expenses, plus /categories, /summary?month=YYYY-MM and /dashboard
 const express = require('express');
 const requireAuth = require('../middleware/requireAuth');
-const { isValidDate, isValidMonth } = require('../validation');
+const { isValidDate, isValidMonth, monthRange } = require('../validation');
 const expenses = require('../models/expenses');
+const { monthsEndingAt, buildMonths, buildReport } = require('../reports/monthlyReport');
+const billReader = require('../ai/billReader');
+const { createLimiter } = require('../rateLimit');
 
 const router = express.Router();
 router.use(requireAuth);
+
+// Each bill scan uses the free Groq quota, so one account gets 10 scans per 10 minutes.
+const scanLimiter = createLimiter({ limit: 10, windowMs: 10 * 60 * 1000 });
 
 // A fixed list keeps the pie chart readable and the data clean.
 const CATEGORIES = ['Food', 'Rent', 'Transport', 'Utilities', 'Shopping', 'Health', 'Entertainment', 'Other'];
@@ -53,6 +59,51 @@ router.get('/summary', async (req, res) => {
   const byCategory = await expenses.monthlySummary(req.userId, month);
   const total = byCategory.reduce((sum, row) => sum + row.total, 0);
   res.json({ month, total: Math.round(total * 100) / 100, byCategory });
+});
+
+// POST /api/expenses/scan-bill  { image: 'data:image/jpeg;base64,...' }
+// Returns a DRAFT expense read from the photo. It does not save anything: the
+// client fills the form with it, and the user checks it before saving.
+router.post('/scan-bill', async (req, res) => {
+  if (!billReader.isConfigured()) {
+    return res.status(503).json({ error: 'Bill scanning is not set up on this server. Enter the expense by hand.' });
+  }
+  const imageError = billReader.checkImage(req.body?.image);
+  if (imageError) return res.status(400).json({ error: imageError });
+  if (!scanLimiter.allow(req.userId)) {
+    return res.status(429).json({ error: 'Too many scans. Please wait a few minutes and try again.' });
+  }
+
+  let result;
+  try {
+    result = await billReader.readBill(req.body.image, CATEGORIES, billReader.todayInIndia());
+  } catch (err) {
+    // Groq down, timed out, rate-limited or the key is wrong. Log it; the user can still type it in.
+    console.error('Bill scan failed:', err.status ?? '', err.message);
+    return res.status(502).json({ error: 'The bill reader is unavailable right now. Please enter the expense by hand.' });
+  }
+  if (result.error) return res.status(422).json({ error: result.error });
+  res.json(result);
+});
+
+// GET /api/expenses/dashboard?month=2026-10&months=6
+// Totals for the `months` months ending at `month`, plus a report on `month`.
+// Must be registered before '/:id', or 'dashboard' would be treated as an id.
+router.get('/dashboard', async (req, res) => {
+  const { month } = req.query;
+  const count = req.query.months === undefined ? 6 : Number(req.query.months);
+  if (!isValidMonth(month)) {
+    return res.status(400).json({ error: 'Query parameter month is required, e.g. ?month=2026-10' });
+  }
+  if (!Number.isInteger(count) || count < 2 || count > 24) {
+    return res.status(400).json({ error: 'months must be a whole number from 2 to 24' });
+  }
+
+  const months = monthsEndingAt(month, count);
+  const { start } = monthRange(months[0]);
+  const { end } = monthRange(month);
+  const series = buildMonths(await expenses.monthlyTotals(req.userId, start, end), months);
+  res.json({ months: series, report: buildReport(series) });
 });
 
 router.get('/', async (req, res) => {

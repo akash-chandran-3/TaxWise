@@ -74,4 +74,22 @@ async function monthlySummary(userId, month) {
   return rows;
 }
 
-module.exports = { listExpenses, getExpense, createExpense, updateExpense, deleteExpense, monthlySummary };
+// Total per month AND category between two dates (end exclusive), for the dashboard.
+// The WHERE uses a plain date range so the (user_id, expense_date) index still works;
+// DATE_FORMAT only runs on the rows that are already selected.
+async function monthlyTotals(userId, start, end) {
+  const [rows] = await db.execute(
+    `SELECT DATE_FORMAT(expense_date, '%Y-%m') AS month, category,
+            SUM(amount) AS total, COUNT(*) AS count
+       FROM expenses
+      WHERE user_id = ? AND expense_date >= ? AND expense_date < ?
+      GROUP BY month, category
+      ORDER BY month, category`,
+    [userId, start, end]
+  );
+  return rows;
+}
+
+module.exports = {
+  listExpenses, getExpense, createExpense, updateExpense, deleteExpense, monthlySummary, monthlyTotals,
+};
