@@ -116,6 +116,8 @@ form label.scan-button {
 .trend-box { position: relative; height: 320px; }
 .report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 1rem; margin-top: 1rem; }
 .report-list { margin: 0 0 1rem; padding-left: 1.2rem; line-height: 1.6; }
+.ai-summary { margin: 0 0 1rem; }
+.ai-summary p { margin: 0 0 0.3rem; padding: 0.75rem 0.9rem; background: var(--bg); border-left: 3px solid var(--primary); border-radius: 4px; line-height: 1.55; }
 td.up { color: var(--error); }      /* spending went up */
 td.down { color: var(--success); }  /* spending went down */
 

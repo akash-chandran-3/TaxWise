@@ -74,10 +74,12 @@ export default function DashboardPage() {
   const [range, setRange] = useState(6);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [ai, setAi] = useState({ loading: false, summary: '', error: '' }); // AI-written summary
 
   useEffect(() => {
     let cancelled = false; // ignore late responses if the filters change again
     setError('');
+    setAi({ loading: false, summary: '', error: '' }); // a summary belongs to one month and range
     api(`/expenses/dashboard?month=${month}&months=${range}`)
       .then((result) => !cancelled && setData(result))
       .catch((err) => !cancelled && setError(err.message));
@@ -85,6 +87,18 @@ export default function DashboardPage() {
       cancelled = true;
     };
   }, [month, range]);
+
+  // Only the month and range are sent: the server works the numbers out again
+  // itself, so the browser can't feed the AI made-up figures.
+  async function writeSummary() {
+    setAi({ loading: true, summary: '', error: '' });
+    try {
+      const { summary } = await api('/expenses/dashboard/summary', { method: 'POST', body: { month, months: range } });
+      setAi({ loading: false, summary, error: '' });
+    } catch (err) {
+      setAi({ loading: false, summary: '', error: err.message });
+    }
+  }
 
   const r = data?.report;
 
@@ -136,6 +150,25 @@ export default function DashboardPage() {
                   <li key={sentence}>{sentence}</li>
                 ))}
               </ul>
+
+              {r.total > 0 && (
+                <div className="ai-summary">
+                  {ai.summary ? (
+                    <>
+                      <p>{ai.summary}</p>
+                      <small className="muted">
+                        Written by AI (Groq) from the numbers above, and checked to use only those numbers.
+                      </small>
+                    </>
+                  ) : (
+                    <button type="button" className="secondary" onClick={writeSummary} disabled={ai.loading}>
+                      {ai.loading ? 'Writing…' : 'Write it as a short summary (AI)'}
+                    </button>
+                  )}
+                  {ai.error && <p className="error">{ai.error}</p>}
+                </div>
+              )}
+
               <Link to="/expenses">Add or edit expenses →</Link>
             </section>
 

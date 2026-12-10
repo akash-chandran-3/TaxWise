@@ -23,7 +23,10 @@ A personal income tax calculator (Old vs New Regime, India) and expense tracker.
   stacked bar chart of spending per month by category, summary cards, a category-by-category
   comparison with the previous month, and a written report ("₹4,400 (25.7%) less than
   November…"). Every number is calculated in code and the sentences are plain templates,
-  so there is no AI involved and nothing is guessed.
+  so the report itself uses no AI and nothing is guessed.
+  - **Optional AI summary:** a button asks a Groq text model to reword that report as a
+    short paragraph. It only gets the finished numbers, and the server rejects any reply
+    that contains a number not in the report, so the AI can reword but never invent.
 - **Scan a bill photo:** on the Expenses page, pick a photo of a bill. The browser shrinks
   it, the server sends it to a Groq vision model, and the form is filled with the total,
   date, shop name and a category. **Nothing is saved until you check it and click Add
@@ -49,7 +52,8 @@ server/
   src/tax/calculateTax.js  the pure tax function
   src/reports/monthlyReport.js  pure dashboard / monthly report maths
   src/ai/billReader.js     bill photo -> Groq -> checked draft expense
-  src/rateLimit.js         small per-user limit (10 bill scans per 10 minutes)
+  src/ai/reportSummary.js  monthly report -> Groq -> paragraph, number-checked
+  src/rateLimit.js         small per-user limit (10 bill scans / 10 AI summaries per 10 minutes)
   tests/                   Jest unit tests + Supertest route tests
 client/
   src/api.js               fetch wrapper (adds the JWT, throws on errors)
@@ -102,7 +106,7 @@ Open http://localhost:5173 and create an account.
 
 ```bash
 cd server
-npm test                  # 146 tests; MySQL and Groq not needed (both are mocked)
+npm test                  # 170 tests; MySQL and Groq not needed (both are mocked)
 ```
 
 | File | Tests |
@@ -114,6 +118,8 @@ npm test                  # 146 tests; MySQL and Groq not needed (both are mocke
 | `tests/monthlyReport.test.js` | month arithmetic across years, zero-filled months, % change, monthly report |
 | `tests/billReader.test.js` | image checks, cleaning up the model's reply (amount, date, category), rate limiter |
 | `tests/scanBill.test.js` | scan route: 200 draft (nothing saved), 400, 413, 422, 429, 502, 503 |
+| `tests/reportSummary.test.js` | facts sent to the model; rejects summaries with made-up numbers |
+| `tests/dashboardSummary.test.js` | summary route: report rebuilt on the server, 400, 422, 429, 502, 503 |
 
 > **Why the scripts call `node node_modules/...`:** the folder name `H&R BLOCK` contains `&`,
 > which breaks npm's Windows command shims. So the npm scripts run
@@ -141,6 +147,7 @@ All routes except register, login and health need `Authorization: Bearer <token>
 | GET    | /api/expenses/summary?month=YYYY-MM | Total and count per category |
 | GET    | /api/expenses/dashboard?month=YYYY-MM&months=6 | Per-month totals by category (2–24 months ending at `month`) + report |
 | POST   | /api/expenses/scan-bill | `{image: "data:image/jpeg;base64,..."}` → `{draft, warnings}` (not saved) |
+| POST   | /api/expenses/dashboard/summary | `{month: "2026-12", months: 6}` → `{summary}` (AI wording of that report) |
 | GET    | /api/expenses/categories | Allowed categories |
 
 `:fy` looks like `2026-27`. Example profile `PUT` body:

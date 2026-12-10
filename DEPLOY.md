@@ -57,8 +57,9 @@ You can set it up either way:
 | `DB_SSL_CA` | the whole CA certificate, from `-----BEGIN CERTIFICATE-----` to `-----END CERTIFICATE-----` |
 | `JWT_SECRET` | a **new** long random string (Blueprint generates one for you) |
 | `JWT_EXPIRES_IN` | `1d` |
-| `GROQ_API_KEY` | *(optional)* your Groq key, for "Scan a bill photo". Without it everything else works. |
+| `GROQ_API_KEY` | *(optional)* your Groq key, for "Scan a bill photo" and the AI report summary. Without it everything else works. |
 | `GROQ_VISION_MODEL` | *(optional)* only if Groq retires the default `qwen/qwen3.8-27b` |
+| `GROQ_TEXT_MODEL` | *(optional)* only if Groq retires the default `openai/gpt-oss-120b` |
 
 **Notes on the build:**
 - `--include=dev` is there because Vite is a dev dependency, and the build needs it.

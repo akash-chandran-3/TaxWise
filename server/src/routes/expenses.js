@@ -1,17 +1,20 @@
-// CRUD for /api/expenses, plus /categories, /summary?month=YYYY-MM and /dashboard
+// CRUD for /api/expenses, plus /categories, /summary?month=YYYY-MM, /dashboard
+// (+ its AI summary) and /scan-bill
 const express = require('express');
 const requireAuth = require('../middleware/requireAuth');
 const { isValidDate, isValidMonth, monthRange } = require('../validation');
 const expenses = require('../models/expenses');
 const { monthsEndingAt, buildMonths, buildReport } = require('../reports/monthlyReport');
 const billReader = require('../ai/billReader');
+const reportSummary = require('../ai/reportSummary');
 const { createLimiter } = require('../rateLimit');
 
 const router = express.Router();
 router.use(requireAuth);
 
-// Each bill scan uses the free Groq quota, so one account gets 10 scans per 10 minutes.
+// Each AI call uses the free Groq quota, so one account gets 10 of each per 10 minutes.
 const scanLimiter = createLimiter({ limit: 10, windowMs: 10 * 60 * 1000 });
+const summaryLimiter = createLimiter({ limit: 10, windowMs: 10 * 60 * 1000 });
 
 // A fixed list keeps the pie chart readable and the data clean.
 const CATEGORIES = ['Food', 'Rent', 'Transport', 'Utilities', 'Shopping', 'Health', 'Entertainment', 'Other'];
@@ -90,21 +93,64 @@ router.post('/scan-bill', async (req, res) => {
 // Totals for the `months` months ending at `month`, plus a report on `month`.
 // Must be registered before '/:id', or 'dashboard' would be treated as an id.
 router.get('/dashboard', async (req, res) => {
-  const { month } = req.query;
-  const count = req.query.months === undefined ? 6 : Number(req.query.months);
-  if (!isValidMonth(month)) {
-    return res.status(400).json({ error: 'Query parameter month is required, e.g. ?month=2026-10' });
+  const { count, error } = checkDashboardInput(req.query.month, req.query.months);
+  if (error) return res.status(400).json({ error });
+  res.json(await loadDashboard(req.userId, req.query.month, count));
+});
+
+// POST /api/expenses/dashboard/summary  { month: '2026-12', months: 6 }
+// A short AI-written paragraph about that month's report. The server works the
+// report out again from the database (it never trusts numbers sent by the
+// browser), and reportSummary rejects any reply containing a number not in it.
+router.post('/dashboard/summary', async (req, res) => {
+  if (!reportSummary.isConfigured()) {
+    return res.status(503).json({ error: 'AI summaries are not set up on this server.' });
   }
-  if (!Number.isInteger(count) || count < 2 || count > 24) {
-    return res.status(400).json({ error: 'months must be a whole number from 2 to 24' });
+  const { month, months } = req.body || {};
+  const { count, error } = checkDashboardInput(month, months);
+  if (error) return res.status(400).json({ error });
+
+  const { report } = await loadDashboard(req.userId, month, count);
+  if (report.total === 0) {
+    return res.status(422).json({ error: 'Nothing was logged that month, so there is nothing to summarise.' });
+  }
+  if (!summaryLimiter.allow(req.userId)) {
+    return res.status(429).json({ error: 'Too many summaries. Please wait a few minutes and try again.' });
   }
 
+  let result;
+  try {
+    result = await reportSummary.summarize(report, count);
+  } catch (err) {
+    console.error('Report summary failed:', err.status ?? '', err.message);
+    return res.status(502).json({ error: 'The AI summary is unavailable right now. The report above is complete without it.' });
+  }
+  if (result.error) {
+    // Most likely the model wrote a number that isn't in the report. Never show that.
+    console.warn('Report summary rejected:', result.error, result.unknown ?? '');
+    return res.status(502).json({ error: "The AI summary didn't match your numbers, so it wasn't shown. Try again." });
+  }
+  res.json({ summary: result.summary });
+});
+
+// Shared by both dashboard routes. `months` may arrive as a query string ("6")
+// or a JSON number (6); it defaults to 6.
+function checkDashboardInput(month, months) {
+  const count = months === undefined ? 6 : Number(months);
+  if (!isValidMonth(month)) return { error: 'month is required, e.g. 2026-10' };
+  if (!Number.isInteger(count) || count < 2 || count > 24) {
+    return { error: 'months must be a whole number from 2 to 24' };
+  }
+  return { count };
+}
+
+async function loadDashboard(userId, month, count) {
   const months = monthsEndingAt(month, count);
   const { start } = monthRange(months[0]);
   const { end } = monthRange(month);
-  const series = buildMonths(await expenses.monthlyTotals(req.userId, start, end), months);
-  res.json({ months: series, report: buildReport(series) });
-});
+  const series = buildMonths(await expenses.monthlyTotals(userId, start, end), months);
+  return { months: series, report: buildReport(series) };
+}
 
 router.get('/', async (req, res) => {
   const { month } = req.query;
